@@ -163,8 +163,22 @@ clean_data <- function() {
   dust_clean <- dust_clean[order(dust_clean$Age, decreasing = TRUE),]
   dust_clean <- na.omit(dust_clean)
 
+  # Deep ocean temp (Shakun et al. 2015 stack)
+  shakun_ocean_original <- read_excel(
+    "1-s2.0-S0012821X15003404-mmc2.xlsx",
+    sheet = "Stacks"
+  )
 
-  return(list(ice_volume_clean, co2_clean, ocean_temp_clean))
+  shakun_ocean_original <- as.data.frame(shakun_ocean_original)
+
+  shakun_ocean_clean <- shakun_ocean_original[, c("Age", "Deep ocean temperature")]
+  names(shakun_ocean_clean) <- c("Age", "Ocean_Temp")
+  shakun_ocean_clean <- shakun_ocean_clean[shakun_ocean_clean$Age >= 0 & shakun_ocean_clean$Age <= 400, ]
+  shakun_ocean_clean <- shakun_ocean_clean[order(shakun_ocean_clean$Age, decreasing = TRUE),]
+  shakun_ocean_clean <- na.omit(shakun_ocean_clean)
+
+
+  #return(list(ice_volume_clean, co2_clean, ocean_temp_clean))
   #return(list(ice_volume_clean, co2_clean, mean_ocean_clean))
   #return(list(ice_volume_clean,co2_clean,SST_clean))
   #return(list(ice_volume_clean,co2_clean,deep_ocean_lisick_clean))
@@ -175,6 +189,7 @@ clean_data <- function() {
   #return(list(ice_volume_clean, co2_clean, ocean_temp_clean,avg_surface_temp_clean, arctic_air_temp_clean))
   #return(list(ice_volume_clean,co2_clean))
   #return(list(ice_volume_clean, co2_clean, ocean_temp_clean,avg_surface_temp_clean, SST_clean, dust_clean))
+  return(list(ice_volume_clean, co2_clean, shakun_ocean_clean))
 }
 
 datasets <- clean_data()
@@ -187,24 +202,51 @@ ocean_temp_clean <- datasets[[3]]
 #dust_clean <- datasets[[6]]
 #air_temp_clean <- datasets[[5]]
 
-dt <- 0.01
+#dt <- 0.01
+
+dt <- 0.1
 
 # Time span
 # Here we defien a common_timescale for the datasets
 common_timescale <- seq(400, 11, by = -dt)
-#common_timescale <- seq(11, 400, dt)
 model_time <- seq(from = 0, by = dt, length.out = length(common_timescale))
+
+# Consistent smoothing: every dataset is smoothed with the same Gaussian kernel width (in kyr)
+sigma_kyr <- 3
+
+consistent_smooth <- function(age, value, grid, sigma) {
+  # Remove missing values
+  ok <- !is.na(age) & !is.na(value)
+  age <- age[ok]
+  value <- value[ok]
+
+  # Compute the smoothed curve on a 0.1 kyr grid (fast), then interpolate onto the fine grid
+  coarse_grid <- seq(min(grid), max(grid), by = 0.1)
+
+  fitted <- sapply(coarse_grid, function(t0) {
+    d <- age - t0                         # distance of each data point from t0
+    w <- exp(-0.5 * (d / sigma)^2)        # Gaussian (bell curve) weights
+    w <- w / max(w)                       # rescale so the nearest point has weight 1 (avoids 0/0 in big gaps)
+    sum(w * value) / sum(w)               # weighted average of nearby points
+  })
+
+  splinefun(coarse_grid, fitted, method = "natural")(grid)
+}
+
+smooth_ice <- consistent_smooth(ice_volume_clean$Age, ice_volume_clean$Ice_Volume, common_timescale, sigma_kyr)
+smooth_co2 <- consistent_smooth(co2_clean$Age, co2_clean$CO2, common_timescale, sigma_kyr)
+smooth_ocean_temp <- consistent_smooth(ocean_temp_clean$Age, ocean_temp_clean$Ocean_Temp, common_timescale, sigma_kyr)
 
 # Create data on the same timescale for Ice extent, Co2 concenntration and deep ocean temp
 
-smooth_ice_fit <- smooth.spline(ice_volume_clean$Age,  ice_volume_clean$Ice_Volume)
-smooth_ice <- predict(smooth_ice_fit, common_timescale)$y
+#smooth_ice_fit <- smooth.spline(ice_volume_clean$Age,  ice_volume_clean$Ice_Volume)
+#smooth_ice <- predict(smooth_ice_fit, common_timescale)$y
 
-smooth_co2_fit <- smooth.spline(co2_clean$Age,  co2_clean$CO2)
-smooth_co2 <- predict(smooth_co2_fit, common_timescale)$y
+#smooth_co2_fit <- smooth.spline(co2_clean$Age,  co2_clean$CO2)
+#smooth_co2 <- predict(smooth_co2_fit, common_timescale)$y
 
-smooth_ocean_temp_fit <- smooth.spline(ocean_temp_clean$Age,  ocean_temp_clean$Ocean_Temp)
-smooth_ocean_temp <- predict(smooth_ocean_temp_fit, common_timescale)$y
+#smooth_ocean_temp_fit <- smooth.spline(ocean_temp_clean$Age,  ocean_temp_clean$Ocean_Temp)
+#smooth_ocean_temp <- predict(smooth_ocean_temp_fit, common_timescale)$y
 
 #smooth_SST_fit <- smooth.spline(SST_clean$Age, SST_clean$SST_Temp)
 #smooth_SST <- predict(smooth_SST_fit, common_timescale)$y
@@ -259,8 +301,6 @@ isl_normalized <- (isl - mean(isl)) / sd(isl)
 # Here we interpolate the insolation data based on the common_timescale for the datasets
 R_interp <- approxfun(model_time, isl_normalized, rule = 2)
 
-
-
 xs <- data.frame(
   x = smooth_ice,
   y = smooth_co2,
@@ -287,28 +327,23 @@ xs_normalized <- as.data.frame(lapply(xs, normalized))
 #initial_conditions_3D <- initial_conditions[1:3]
 #initial_conditions_4D <- initial_conditions[1:4]
 
-# lambda_values = list(0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07)
+#lambda_values = list(0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1)
 
-# for (lam in lambda_values) {
-#   # Using SINDyr library
-#   sindy.obj = sindyc(xs = xs_normalized, u = isl_normalized, dt = dt, lambda = lam)
-#   cat("\n========================\n")
-#   cat("Lambda =", lam, "\n")
-#   cat("========================\n")
-#   print(get_equations(sindy.obj$B))
-# }
+#Theta_2 <- features(cbind(xs_normalized, u  = as.numeric(isl_normalized)), polyorder = 2)
 
-sindy.obj = sindyc(xs = xs_normalized, u = isl_normalized, dt = dt, lambda = 0.015)
-print(sindy.obj$B)
-print(get_equations(sindy.obj$B))
+#for (lam in lambda_values) {
+#  # Using SINDyr library
+#  sindy.obj = sindyc(xs = xs_normalized, u = isl_normalized, dt = dt, lambda = lam)
+#  cat("\n========================\n")
+#  cat("Lambda =", lam, "\n")
+#  cat("========================\n")
+#  print(get_equations(sindy.obj$B))
+#}
 
-#sindy.obj = sindy(xs = xs_normalized, dt = dt, lambda = 0.015)
+#sindy.obj = sindyc(xs = xs_normalized, u = isl_normalized, dt = dt, lambda = 0.015)
 #print(sindy.obj$B)
 #print(get_equations(sindy.obj$B))
 
-
-#test = sindyc(xs = xs_normalized, dt = dt, lambda = 0.0)
-#print(test$B)
-
-#result <- sindyc(xs_gen_normalized, u = isl_normalized, dt = 0.1, lambda = 0.1)
-#print(result$B)
+#sindy.obj <- sindy(xs = xs_normalized, dt = dt, lambda = 0.03)
+#print(sindy.obj$B)
+#print(get_equations(sindy.obj$B))

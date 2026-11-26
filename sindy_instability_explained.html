@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why SINDy Models Explode</title>
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --surface: #ffffff;
+    --surface-2: #f3f1ec;
+    --text: #1f1d1a;
+    --muted: #625d55;
+    --border: #e2ded6;
+    --accent: #c2410c;
+    --accent-soft: #fbe7dc;
+    --good: #15803d;
+    --good-soft: #dcf2e3;
+    --bad: #b91c1c;
+    --bad-soft: #fbe2e2;
+    --blue: #1d4ed8;
+    --data: #1f1d1a;
+    --grid: #ebe8e1;
+    --code-bg: #f3f1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161513;
+      --surface: #1e1d1a;
+      --surface-2: #26241f;
+      --text: #ece9e2;
+      --muted: #a8a297;
+      --border: #36332d;
+      --accent: #fb923c;
+      --accent-soft: #3a2416;
+      --good: #4ade80;
+      --good-soft: #15291c;
+      --bad: #f87171;
+      --bad-soft: #3a1a1a;
+      --blue: #93b4ff;
+      --data: #ece9e2;
+      --grid: #2d2a25;
+      --code-bg: #26241f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161513;
+    --surface: #1e1d1a;
+    --surface-2: #26241f;
+    --text: #ece9e2;
+    --muted: #a8a297;
+    --border: #36332d;
+    --accent: #fb923c;
+    --accent-soft: #3a2416;
+    --good: #4ade80;
+    --good-soft: #15291c;
+    --bad: #f87171;
+    --bad-soft: #3a1a1a;
+    --blue: #93b4ff;
+    --data: #ece9e2;
+    --grid: #2d2a25;
+    --code-bg: #26241f;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 16px 96px; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.45rem; margin: 64px 0 12px; line-height: 1.3; }
+  h3 { font-size: 1.1rem; margin: 32px 0 8px; }
+  p { margin: 0 0 16px; }
+  .lede { font-size: 1.15rem; color: var(--muted); margin-bottom: 28px; }
+  .num { display: inline-block; color: var(--accent); font-weight: 700; margin-right: 8px; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre {
+    background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto;
+    font-size: 0.85rem; line-height: 1.5; margin: 0 0 16px;
+  }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: 20px 0; }
+  .callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 14px 18px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+  .callout p:last-child { margin-bottom: 0; }
+  .tldr { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; }
+  .tldr ol { margin: 0; padding-left: 22px; }
+  .tldr li { margin-bottom: 6px; }
+  .steps { list-style: none; padding: 0; margin: 0; }
+  .steps li { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .steps li:last-child { border-bottom: 0; }
+  .tick { flex: 0 0 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 0.85rem; }
+  .tick.ok { background: var(--good-soft); color: var(--good); }
+  .tick.warn { background: var(--bad-soft); color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin: 8px 0 16px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .table-wrap { overflow-x: auto; }
+  .controls { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 14px; }
+  @media (min-width: 560px) { .controls { grid-template-columns: repeat(3, 1fr); } }
+  .controls label { font-size: 0.85rem; color: var(--muted); display: block; }
+  .controls output { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .status { font-size: 0.95rem; padding: 10px 14px; border-radius: 8px; margin-top: 10px; }
+  .status.ok { background: var(--good-soft); color: var(--good); }
+  .status.bad { background: var(--bad-soft); color: var(--bad); }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+  .caption { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+  .two { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media (min-width: 620px) { .two { grid-template-columns: 1fr 1fr; } }
+  .mini { background: var(--surface-2); border-radius: 10px; padding: 14px 16px; }
+  .mini h4 { margin: 0 0 6px; font-size: 0.95rem; }
+  .mini p { font-size: 0.92rem; margin: 0; }
+  dl { margin: 0; }
+  dt { font-weight: 700; margin-top: 14px; }
+  dd { margin: 2px 0 0; color: var(--muted); }
+  .big-eq { font-size: 1.05rem; text-align: center; margin: 10px 0 14px; }
+  .toc { font-size: 0.92rem; columns: 1; padding-left: 20px; color: var(--muted); }
+  @media (min-width: 560px) { .toc { columns: 2; } }
+  .toc a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--border); }
+  .heat td { text-align: center; font-variant-numeric: tabular-nums; padding: 7px 4px; border: 0; font-size: 0.85rem; }
+  .heat th { text-align: center; padding: 6px 4px; border: 0; text-transform: none; letter-spacing: 0; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Why do my SINDy equations explode?</h1>
+<p class="lede">A step-by-step explanation for the ice / CO₂ / ocean-temperature project. It uses the actual numbers from your data and code, and builds up from a one-variable example to the full 6-variable case.</p>
+
+<div class="tldr">
+  <strong>Short version</strong>
+  <ol>
+    <li>Your code is correct. The data cleaning, derivatives, SINDy call and integration all do what they should.</li>
+    <li>The explosions are not numerical errors. The <em>equations SINDy finds</em> really go to infinity, and the solver is just following them faithfully.</li>
+    <li>SINDy only checks how well each equation matches the slope of the data at each point. It never checks whether the equations stay sensible when integrated for 389,000 years, so it is free to pick terms (like <code>+x³</code>) that explode.</li>
+    <li>Adding variables makes this worse: the number of possible terms grows much faster than the amount of independent information in your records.</li>
+  </ol>
+</div>
+
+<ol class="toc" style="margin-top:28px">
+  <li><a href="#s1">What your pipeline does</a></li>
+  <li><a href="#s2">What "blowing up" means</a></li>
+  <li><a href="#s3">Where your model blows up</a></li>
+  <li><a href="#s4">Why it is not the solver</a></li>
+  <li><a href="#s5">Why SINDy picks exploding terms</a></li>
+  <li><a href="#s6">Why more variables makes it worse</a></li>
+  <li><a href="#s7">So is it "not enough data"?</a></li>
+  <li><a href="#s8">What usually helps</a></li>
+  <li><a href="#s9">Glossary</a></li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="s1"><span class="num">1</span>What your pipeline does</h2>
+<p>Here is every step between the raw records and the plot. The first five steps are correct. The problem appears in step 6, and its cause goes back to how step 5 works.</p>
+
+<div class="card">
+<ul class="steps">
+  <li><span class="tick ok">✓</span><div><strong>Clean the records.</strong> Ice volume (Rohling 2021), CO₂ (Antarctic composite), deep-ocean temperature (Sosdian 2009), cut to 400–11 ka and sorted.</div></li>
+  <li><span class="tick ok">✓</span><div><strong>Smooth and resample.</strong> <code>smooth.spline</code> puts every record on the same 0.01 ky grid (38,901 points).</div></li>
+  <li><span class="tick ok">✓</span><div><strong>Normalize.</strong> Each variable gets mean 0 and standard deviation 1, so they are comparable.</div></li>
+  <li><span class="tick ok">✓</span><div><strong>Estimate derivatives.</strong> <code>sindyc</code> uses centered finite differences. I checked them against the spline's exact derivative: ratio 0.99999.</div></li>
+  <li><span class="tick ok">✓</span><div><strong>Regress.</strong> SINDy builds a library of candidate terms (1, x, y, x², xy, x³, …), fits the derivatives with least squares, and drops coefficients smaller than λ. Your hard-coded equations match a fresh fit exactly.</div></li>
+  <li><span class="tick warn">!</span><div><strong>Integrate forward.</strong> <code>ode()</code> starts from the 400 ka values and steps forward. The insolation forcing is lined up correctly. <em>This is where the model explodes, but the solver is doing its job.</em></div></li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s2"><span class="num">2</span>What "blowing up" actually means</h2>
+<p>Take the simplest equation with a cubic term:</p>
+<p class="big-eq mono">dx/dt = c · x³</p>
+<p>If <strong>c is negative</strong>, the bigger x gets, the harder it is pushed back toward 0, so the system is stable. If <strong>c is positive</strong>, the bigger x gets, the faster it grows. That growth feeds on itself so strongly that x reaches <strong>infinity in a finite amount of time</strong>. This is called <em>finite-time blowup</em>. For dx/dt = c·x³ starting at x₀, it happens at exactly</p>
+<p class="big-eq mono">t* = 1 / (2 · c · x₀²)</p>
+<p>No solver can integrate past t*, because the true answer doesn't exist there. The solver keeps shrinking its step size to follow the curve until the step is smaller than the computer can represent. That is exactly the <code>T + H = T</code> warning you get from lsoda.</p>
+
+<div class="card">
+  <strong>Try it: dx/dt = a·x + c·x³</strong>
+  <p class="caption" style="margin:4px 0 12px">The linear term <em>a</em> is a gentle push; the cubic term <em>c</em> takes over once x is large. Make c positive and watch the curve explode.</p>
+  <div class="controls">
+    <div><label>a (linear) = <output id="aOut"></output></label><input id="aIn" type="range" min="-1" max="1" step="0.05" value="-0.5"></div>
+    <div><label>c (cubic) = <output id="cOut"></output></label><input id="cIn" type="range" min="-0.5" max="0.5" step="0.01" value="-0.1"></div>
+    <div><label>start x₀ = <output id="xOut"></output></label><input id="xIn" type="range" min="0.2" max="3" step="0.1" value="1.5"></div>
+  </div>
+  <svg id="blowPlot" viewBox="0 0 640 260" role="img" aria-label="Trajectory of x over time"></svg>
+  <div id="blowStatus" class="status"></div>
+</div>
+
+<div class="callout">
+  <p><strong>Important:</strong> with a positive cubic, the start doesn't need to be large. With a negative linear term, small x stays near 0, but once x passes a threshold the cubic wins and x runs away. In the demo, set a = −0.5, c = +0.1, then move x₀ slowly upward: there is a sharp tipping point near x₀ ≈ 2.2. Your real model has exactly this kind of tipping point, and your data cross it.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s3"><span class="num">3</span>Where your model blows up</h2>
+<p>Your 3-variable model (<code>system_3D_thatworks</code>) has about 25 terms per equation. If you keep only the terms in the ice equation that involve x alone, you get:</p>
+<pre>dx/dt ≈ 0.033 − 0.172·x − 0.076·x² + 0.081·x³    (plus coupling to y, z, u)</pre>
+<p>That <code>+0.081·x³</code> is a positive cubic, just like the demo. Setting the right-hand side to zero gives three balance points:</p>
+
+<div class="card">
+  <svg id="rootPlot" viewBox="0 0 640 150" role="img" aria-label="Number line showing balance points and data range"></svg>
+  <p class="caption">The thick bar is where your normalized ice data actually go (−2.69 to +2.30). The red points are <strong>tipping points</strong>: past them, the x³ term pushes x away faster and faster. The data go past both of them.</p>
+</div>
+
+<p>So the model only stays bounded if the coupling terms with CO₂, ocean temperature and insolation cancel that push almost exactly every time ice passes a tipping point. That's a fragile balance. When I integrated your model, it held for about 360 ky, then failed:</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Model time</th><th>Age</th><th class="r">Model ice x</th><th class="r">Data ice x</th></tr></thead>
+  <tbody>
+    <tr><td>300</td><td>100 ka</td><td class="r">−1.07</td><td class="r">−0.84</td></tr>
+    <tr><td>355</td><td>45 ka</td><td class="r">0.13</td><td class="r">0.45</td></tr>
+    <tr><td>360</td><td>40 ka</td><td class="r">0.11</td><td class="r">0.69</td></tr>
+    <tr><td>362</td><td>38 ka</td><td class="r">−0.33</td><td class="r">0.68</td></tr>
+    <tr><td>363</td><td>37 ka</td><td class="r">−1.22</td><td class="r">0.63</td></tr>
+    <tr><td>363.98</td><td>36 ka</td><td class="r" style="color:var(--bad);font-weight:700">−95</td><td class="r">≈ 0.6</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Within one model-time unit (1 ky), ice goes from −1.2 to −95. That's the cubic taking over once the model drifted past the tipping point.</p>
+
+<!-- ============================================================ -->
+<h2 id="s4"><span class="num">4</span>Why we know it's not the solver</h2>
+<p>If the solver were making errors, a different method or tighter tolerances would give a different answer. I ran the same equations five different ways:</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Solver</th><th>Tolerance</th><th class="r">Ice at t = 300</th><th class="r">Blows up at</th></tr></thead>
+  <tbody>
+    <tr><td>lsoda</td><td>10⁻⁶</td><td class="r mono">−1.067997</td><td class="r">363.93</td></tr>
+    <tr><td>lsoda</td><td>10⁻¹⁰</td><td class="r mono">−1.067996</td><td class="r">363.93</td></tr>
+    <tr><td>bdf</td><td>10⁻⁶</td><td class="r mono">−1.067997</td><td class="r">363.93</td></tr>
+    <tr><td>rk4</td><td>fixed step 0.01</td><td class="r mono">−1.067996</td><td class="r">363.93</td></tr>
+    <tr><td>ode45</td><td>10⁻¹⁰</td><td class="r mono">−1.067996</td><td class="r">363.93</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Five completely different methods agree to six digits and blow up at the same moment. They are all correctly computing the solution of equations that really do go to infinity. Switching from lsoda to bdf can't fix that, because there's nothing wrong with the integration.</p>
+
+<!-- ============================================================ -->
+<h2 id="s5"><span class="num">5</span>Why SINDy picks exploding terms</h2>
+<p>This is the core of the problem. It helps to be very precise about what SINDy's regression asks for.</p>
+
+<div class="two">
+  <div class="mini">
+    <h4>What SINDy optimizes</h4>
+    <p>At each of the 38,901 time points, make the right-hand side of the equation close to the slope of the data. The score is the sum of those 38,901 small errors.</p>
+  </div>
+  <div class="mini">
+    <h4>What you actually want</h4>
+    <p>Start at 400 ka, integrate the equations, and stay close to the data for 389 ky. Small errors must not grow.</p>
+  </div>
+</div>
+
+<p style="margin-top:16px">These are different goals. A model can score very well on the first and fail completely on the second, because:</p>
+
+<h3>a) Small errors accumulate</h3>
+<p>Integration feeds each step's output into the next step. A model that is 1% off in slope at every point isn't 1% off after 389 ky. Errors add up, and in an unstable model they grow exponentially or faster.</p>
+
+<h3>b) The model is only trained where the data went</h3>
+<p>Think of the data as a train track running through the space of (ice, CO₂, ocean T). SINDy learns how the system moves <strong>on the track</strong>. It has no information about what happens even slightly off the track, so whatever the fitted terms happen to do there is pure extrapolation. A <code>+x³</code> term costs nothing in the fit (it helps match slopes on the track) but is catastrophic off it.</p>
+
+<p>During integration, the model never follows the track perfectly. As soon as it drifts off, it's in territory the fit never saw. If the terms there happen to push further away, the trajectory doesn't come back.</p>
+
+<h3>c) Nothing in the fit asks for stability</h3>
+<p>Least squares has no idea that <code>+0.081·x³</code> is dangerous and <code>−0.081·x³</code> is safe. Both are just numbers that reduce the slope error. If the positive one fits slightly better, it gets picked.</p>
+
+<!-- ============================================================ -->
+<h2 id="s6"><span class="num">6</span>Why adding variables makes it worse</h2>
+<p>Each problem from section 5 gets bigger with every variable you add. Three things happen at once.</p>
+
+<h3>a) The number of terms grows much faster than the number of variables</h3>
+<p>A cubic library contains every product of up to three variables. With insolation u included:</p>
+<div class="card">
+  <svg id="termsPlot" viewBox="0 0 640 230" role="img" aria-label="Library size versus number of variables"></svg>
+  <p class="caption">Terms per equation in the cubic library. Six variables means 120 coefficients <em>per equation</em>, 720 in total, all fitted to the same 4 glacial cycles.</p>
+</div>
+<p>Every term is a free parameter, and every cubic term is another chance to get a positive sign that explodes.</p>
+
+<h3>b) Your variables tell the same story</h3>
+<p>Ice, CO₂, GAST and dust all follow the same ~100 ky glacial cycle, so they are strongly correlated:</p>
+<div class="card">
+  <div class="table-wrap"><table class="heat" id="corrTable"></table></div>
+  <p class="caption">Correlation between your normalized records. Darker means more strongly related (orange for positive, blue for negative). GAST and CO₂ are 0.90 correlated; GAST and ice −0.84.</p>
+</div>
+<p>When two variables are nearly copies of each other, the regression can't tell them apart. A large coefficient on one, cancelled by a large opposite coefficient on the other, fits the data just as well as small sensible coefficients. Try it:</p>
+
+<div class="card">
+  <strong>Cancellation demo</strong>
+  <p class="caption" style="margin:4px 0 12px">Suppose CO₂ (y) and GAST (w) are almost identical in the data. The regression could choose either of these two models, and on the data they give nearly identical predictions:</p>
+  <pre>Model A:  dz/dt =   0.5·y +  0.5·w
+Model B:  dz/dt =  50.5·y − 49.5·w</pre>
+  <div class="controls" style="grid-template-columns:1fr">
+    <div><label>How far the trajectory drifts off the data (w − y) = <output id="dOut"></output></label><input id="dIn" type="range" min="0" max="1" step="0.01" value="0"></div>
+  </div>
+  <div class="two">
+    <div class="mini"><h4>Model A gives</h4><p class="mono" id="aRes" style="font-size:1.2rem"></p></div>
+    <div class="mini"><h4>Model B gives</h4><p class="mono" id="bRes" style="font-size:1.2rem"></p></div>
+  </div>
+  <p class="caption">With y = 1. On the data (drift = 0) the two models agree exactly. Off the data, Model B's huge coefficients stop cancelling, and its output grows 100× faster than Model A's. The regression has no reason to prefer A.</p>
+</div>
+
+<h3>c) The math gets less certain: the condition number</h3>
+<p>The <em>condition number</em> measures how close the library is to having redundant columns. A large value means many very different coefficient sets fit the data almost equally well, so the specific one you get is decided by noise. For your data:</p>
+<div class="card">
+  <svg id="kappaPlot" viewBox="0 0 640 250" role="img" aria-label="Condition number versus variables"></svg>
+  <p class="caption">Condition number of the cubic SINDy library (log scale). It grows 33× from 2 to 6 variables, with the biggest jump when GAST is added because it nearly duplicates CO₂ and ice. With linear terms only it stays below 7, so the redundancy comes from the products of correlated variables.</p>
+</div>
+<p>A value around 2,000 doesn't break the computer's arithmetic (that would take something like 10¹⁵). It's a <em>statistical</em> problem: the coefficients are poorly determined, so small amounts of noise in the derivatives can flip a cubic's sign or create big cancelling pairs like Model B.</p>
+
+<h3>d) Six variables, but only 3–4 real directions</h3>
+<p>Principal component analysis asks how many independent directions the data really move in:</p>
+<div class="card">
+  <svg id="pcaPlot" viewBox="0 0 640 230" role="img" aria-label="Variance explained by each principal component"></svg>
+  <p class="caption">Share of variation explained by each independent direction (principal component). Two directions explain 78% and four explain 95%. The last two explain only 4.5% between them.</p>
+</div>
+<p>This is the train-track picture again, in six dimensions. The data move along roughly 3–4 directions. In the other 2–3 directions they barely move, so SINDy has almost nothing to learn from there, and those directions are where the integration drifts and blows up. More correlated variables means more of these unconstrained directions.</p>
+
+<!-- ============================================================ -->
+<h2 id="s7"><span class="num">7</span>So is it "not enough data"?</h2>
+<p><strong>Partly.</strong> The precise statement is: <em>not enough independent information for the number of terms you're asking SINDy to fit.</em></p>
+<div class="two">
+  <div class="mini">
+    <h4>Yes, in this sense</h4>
+    <p>The 38,901 points are interpolated. The real information is about 4 glacial cycles and a few hundred measurements per record, and several records carry the same signal. That supports a handful of terms, not 120 per equation.</p>
+  </div>
+  <div class="mini">
+    <h4>No, in this sense</h4>
+    <p>Even with far more data of the same kind, the records would still only cover where the climate actually went. Off the track, the fit is still extrapolation, and SINDy still doesn't check stability. More data alone doesn't guarantee stable equations.</p>
+  </div>
+</div>
+<p style="margin-top:16px">There's also a third ingredient: each record comes from a different core with its own age model, resolution and noise. Small dating offsets make the relationships between variables slightly inconsistent, however many points you have.</p>
+
+<div class="callout">
+  <p><strong>One sentence:</strong> a large, flexible library fitted to a small amount of independent, partly redundant data, with nothing in the fit asking for stable behavior, will usually produce equations that explode when integrated over long times.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s8"><span class="num">8</span>What usually helps</h2>
+<div class="card">
+<ul class="steps">
+  <li><span class="tick ok">1</span><div><strong>Fewer terms.</strong> Lower polynomial order (quadratic or linear plus forcing), or only terms you can justify physically. Fewer terms means fewer chances to pick an exploding one.</div></li>
+  <li><span class="tick ok">2</span><div><strong>Stronger sparsity.</strong> A larger λ, set relative to the size of the coefficients, so weak terms get dropped.</div></li>
+  <li><span class="tick ok">3</span><div><strong>Fewer overlapping variables.</strong> Pick records that carry different information. GAST, for example, is nearly redundant with CO₂ and ice.</div></li>
+  <li><span class="tick ok">4</span><div><strong>Consistent smoothing.</strong> Smooth every record by the same amount, so no variable has noisier derivatives than the others.</div></li>
+  <li><span class="tick ok">5</span><div><strong>Choose models by integrating them.</strong> For each candidate λ or library, integrate the model and keep the ones that stay bounded and track the data, rather than the one with the best slope fit.</div></li>
+  <li><span class="tick ok">6</span><div><strong>Build in stability.</strong> For example, force each variable's own cubic term (x³ in dx/dt) to be negative and leave out mixed cubics, which guarantees the model cannot go to infinity.</div></li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s9"><span class="num">9</span>Glossary</h2>
+<dl>
+  <dt>Library</dt><dd>The list of candidate terms SINDy can use: 1, x, y, x², xy, x³, and so on.</dd>
+  <dt>Finite-time blowup</dt><dd>When a solution reaches infinity at a finite time, as dx/dt = x³ does. Different from exponential growth, which grows forever but never reaches infinity.</dd>
+  <dt>Tipping point (unstable fixed point)</dt><dd>A value where the right-hand side is zero but nearby values are pushed away from it. Cross one and the system runs off.</dd>
+  <dt>Correlation</dt><dd>How strongly two variables move together, from −1 (opposite) through 0 (unrelated) to +1 (identical).</dd>
+  <dt>Condition number</dt><dd>How close the library columns are to being redundant. Large means many different coefficient sets fit equally well, so the chosen one is sensitive to noise.</dd>
+  <dt>Principal components (PCA)</dt><dd>The independent directions the data move in, ranked by how much variation each explains.</dd>
+  <dt>Extrapolation</dt><dd>Using a fitted model outside the range of data it was fitted on. Fitted polynomials are usually unreliable there.</dd>
+  <dt>λ (lambda)</dt><dd>SINDy's sparsity threshold: coefficients smaller than λ are set to zero and the rest refitted.</dd>
+</dl>
+
+</main>
+
+<script>
+(function () {
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(parent, x, y, s, anchor, extra) {
+    const t = el('text', Object.assign({ x, y, 'text-anchor': anchor || 'middle' }, extra || {}), parent);
+    t.textContent = s;
+    return t;
+  }
+
+  /* ---------- Demo 1: blowup ---------- */
+  const aIn = document.getElementById('aIn'), cIn = document.getElementById('cIn'), xIn = document.getElementById('xIn');
+  const blowSvg = document.getElementById('blowPlot'), blowStatus = document.getElementById('blowStatus');
+  function drawBlow() {
+    const a = +aIn.value, c = +cIn.value, x0 = +xIn.value;
+    document.getElementById('aOut').textContent = a.toFixed(2);
+    document.getElementById('cOut').textContent = (c > 0 ? '+' : '') + c.toFixed(2);
+    document.getElementById('xOut').textContent = x0.toFixed(1);
+    const T = 10, h = 0.002, f = x => a * x + c * x * x * x;
+    const pts = []; let x = x0, t = 0, blew = null;
+    pts.push([0, x]);
+    while (t < T) {
+      const k1 = f(x), k2 = f(x + h / 2 * k1), k3 = f(x + h / 2 * k2), k4 = f(x + h * k3);
+      x += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4); t += h;
+      if (!isFinite(x) || Math.abs(x) > 10) { blew = t; pts.push([t, Math.sign(x) * 10]); break; }
+      if (Math.round(t / h) % 10 === 0) pts.push([t, x]);
+    }
+    blowSvg.innerHTML = '';
+    const W = 640, H = 260, L = 44, R = 12, Tp = 12, B = 30;
+    const sx = v => L + v / T * (W - L - R), sy = v => Tp + (10 - v) / 20 * (H - Tp - B);
+    for (let g = -10; g <= 10; g += 5) {
+      el('line', { x1: L, x2: W - R, y1: sy(g), y2: sy(g), stroke: css('--grid') }, blowSvg);
+      txt(blowSvg, L - 6, sy(g) + 4, g, 'end');
+    }
+    for (let g = 0; g <= T; g += 2) txt(blowSvg, sx(g), H - 10, g);
+    txt(blowSvg, W - R, H - 10, 'time', 'end');
+    el('line', { x1: L, x2: W - R, y1: sy(0), y2: sy(0), stroke: css('--muted'), 'stroke-dasharray': '3 3' }, blowSvg);
+    const d = pts.map((p, i) => (i ? 'L' : 'M') + sx(p[0]).toFixed(1) + ' ' + sy(p[1]).toFixed(1)).join(' ');
+    el('path', { d, fill: 'none', stroke: blew ? css('--bad') : css('--accent'), 'stroke-width': 2.5 }, blowSvg);
+    if (blew) {
+      el('line', { x1: sx(blew), x2: sx(blew), y1: Tp, y2: H - B, stroke: css('--bad'), 'stroke-dasharray': '4 4' }, blowSvg);
+      blowStatus.className = 'status bad';
+      blowStatus.textContent = 'Blew up: x passed ±10 at t ≈ ' + blew.toFixed(2) + ' and reaches infinity right after. A solver cannot go past this point.';
+    } else {
+      blowStatus.className = 'status ok';
+      blowStatus.textContent = 'Stays bounded: x(10) = ' + x.toFixed(3) + '.';
+    }
+  }
+  [aIn, cIn, xIn].forEach(i => i.addEventListener('input', drawBlow));
+
+  /* ---------- Number line with roots ---------- */
+  function drawRoots() {
+    const s = document.getElementById('rootPlot'); s.innerHTML = '';
+    const W = 640, L = 30, R = 30, sx = v => L + (v + 3.2) / 6.4 * (W - L - R), y = 80;
+    el('line', { x1: L, x2: W - R, y1: y, y2: y, stroke: css('--muted') }, s);
+    for (let g = -3; g <= 3; g++) {
+      el('line', { x1: sx(g), x2: sx(g), y1: y - 4, y2: y + 4, stroke: css('--muted') }, s);
+      txt(s, sx(g), y + 20, g);
+    }
+    el('rect', { x: sx(-2.69), y: y - 32, width: sx(2.30) - sx(-2.69), height: 12, rx: 3, fill: css('--blue'), opacity: 0.35 }, s);
+    txt(s, sx(-0.2), y - 40, 'range of your ice data: −2.69 to 2.30');
+    [[-1.17, true], [0.18, false], [1.93, true]].forEach(([r, unstable]) => {
+      el('circle', { cx: sx(r), cy: y, r: 7, fill: unstable ? css('--bad') : css('--good') }, s);
+      txt(s, sx(r), y + 40, (unstable ? 'tipping point ' : 'stable ') + r.toFixed(2), 'middle', { style: 'fill:' + (unstable ? css('--bad') : css('--good')) + ';font-weight:600' });
+    });
+  }
+
+  /* ---------- Bar chart helper ---------- */
+  function bars(id, labels, values, opts) {
+    const s = document.getElementById(id); s.innerHTML = '';
+    const W = 640, H = opts.H || 230, L = 52, R = 12, T = 18, B = 46;
+    const n = values.length, bw = (W - L - R) / n;
+    const log = opts.log, vmax = opts.max;
+    const sy = v => log ? T + (1 - Math.log10(v) / Math.log10(vmax)) * (H - T - B) : T + (1 - v / vmax) * (H - T - B);
+    (opts.ticks || []).forEach(g => {
+      el('line', { x1: L, x2: W - R, y1: sy(g), y2: sy(g), stroke: css('--grid') }, s);
+      txt(s, L - 6, sy(g) + 4, opts.fmtTick ? opts.fmtTick(g) : g, 'end');
+    });
+    values.forEach((v, i) => {
+      const x = L + i * bw + bw * 0.18, w = bw * 0.64;
+      el('rect', { x, y: sy(v), width: w, height: (H - B) - sy(v), rx: 3, fill: (opts.colors && opts.colors[i]) || css('--accent') }, s);
+      txt(s, x + w / 2, sy(v) - 6, opts.fmt ? opts.fmt(v) : v, 'middle', { style: 'fill:' + css('--text') + ';font-weight:600' });
+      labels[i].split('\n').forEach((ln, k) => txt(s, x + w / 2, H - B + 16 + k * 13, ln));
+    });
+  }
+
+  function drawCharts() {
+    bars('termsPlot', ['2 vars', '3 vars', '4 vars', '5 vars', '6 vars'], [20, 35, 56, 84, 120],
+      { max: 130, ticks: [0, 40, 80, 120] });
+    bars('kappaPlot', ['ice, CO₂', '+ ocean', '+ GAST', '+ SST', '+ dust'], [68.7, 108, 913, 1480, 2290],
+      { log: true, max: 5000, ticks: [10, 100, 1000], fmt: v => v >= 1000 ? (v / 1000).toFixed(2).replace(/0$/, '') + 'k' : Math.round(v),
+        colors: [css('--accent'), css('--accent'), css('--bad'), css('--bad'), css('--bad')] });
+    bars('pcaPlot', ['PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'PC6'], [58.9, 19.2, 9.0, 8.4, 3.2, 1.3],
+      { max: 70, ticks: [0, 20, 40, 60], fmt: v => v + '%', fmtTick: g => g + '%',
+        colors: [css('--accent'), css('--accent'), css('--accent'), css('--accent'), css('--muted'), css('--muted')] });
+  }
+
+  /* ---------- Correlation heatmap ---------- */
+  function drawCorr() {
+    const names = ['ice', 'CO₂', 'ocean', 'GAST', 'SST', 'dust'];
+    const M = [
+      [1.00, -0.78, -0.37, -0.84, -0.26, 0.50],
+      [-0.78, 1.00, 0.51, 0.90, 0.22, -0.64],
+      [-0.37, 0.51, 1.00, 0.57, -0.15, -0.43],
+      [-0.84, 0.90, 0.57, 1.00, 0.15, -0.59],
+      [-0.26, 0.22, -0.15, 0.15, 1.00, -0.08],
+      [0.50, -0.64, -0.43, -0.59, -0.08, 1.00]];
+    const tb = document.getElementById('corrTable');
+    const pos = css('--accent'), neg = css('--blue');
+    let h = '<tr><th></th>' + names.map(n => '<th>' + n + '</th>').join('') + '</tr>';
+    M.forEach((row, i) => {
+      h += '<tr><th>' + names[i] + '</th>' + row.map(v => {
+        const a = Math.abs(v), col = v >= 0 ? pos : neg;
+        const strong = a > 0.55;
+        return '<td style="background:color-mix(in srgb,' + col + ' ' + Math.round(a * 85) + '%, transparent);' +
+               (strong ? 'color:#fff;font-weight:700' : '') + '">' + v.toFixed(2) + '</td>';
+      }).join('') + '</tr>';
+    });
+    tb.innerHTML = h;
+  }
+
+  /* ---------- Cancellation demo ---------- */
+  const dIn = document.getElementById('dIn');
+  function drawCancel() {
+    const d = +dIn.value, y = 1, w = y + d;
+    document.getElementById('dOut').textContent = d.toFixed(2);
+    document.getElementById('aRes').textContent = (0.5 * y + 0.5 * w).toFixed(2);
+    const b = 50.5 * y - 49.5 * w;
+    const bEl = document.getElementById('bRes');
+    bEl.textContent = b.toFixed(2);
+    bEl.style.color = Math.abs(b - (0.5 * y + 0.5 * w)) > 1 ? css('--bad') : '';
+  }
+  dIn.addEventListener('input', drawCancel);
+
+  function drawAll() { drawBlow(); drawRoots(); drawCharts(); drawCorr(); drawCancel(); }
+  drawAll();
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll);
+})();
+</script>
+</body>
+</html>
